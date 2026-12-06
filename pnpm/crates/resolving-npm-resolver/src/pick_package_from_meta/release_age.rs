@@ -1,12 +1,12 @@
 use super::{
     Arc,
     DerivedPackuments,
-    OnceCell,
     Package,
     PackageVersionPolicy,
     PackageVersions,
     PolicyMatch,
     Version,
+    VersionIndex,
     parse_packument_timestamp,
 };
 
@@ -174,41 +174,18 @@ pub(super) fn repopulate_dist_tags(
     bound_dist_tags: bool,
 ) -> std::collections::HashMap<String, String> {
     let mut dist_tags_within_date = std::collections::HashMap::new();
-    // Candidate versions parsed once per filter call and shared by
-    // every repopulated tag, with the deprecation flag resolved
-    // lazily per candidate.
-    // Deprecation goes through [`PackageVersions::is_deprecated`]
-    // instead of hydrating each candidate's manifest; the hydration
-    // per comparison dominated warm-resolve CPU on packuments with
-    // out-of-cutoff dist-tags.
-    let mut parsed_candidates: Option<Vec<TagCandidate<'_>>> = None;
     for (tag, version) in &meta.dist_tags {
         if filtered_versions.contains_key(version) {
             dist_tags_within_date.insert(tag.clone(), version.clone());
             continue;
         }
         let Ok(original) = Version::parse(version) else { continue };
-        let candidates = parsed_candidates.get_or_insert_with(|| {
-            filtered_versions
-                .keys()
-                .filter_map(|raw| {
-                    let parsed = Version::parse(raw).ok()?;
-                    Some((parsed, raw, OnceCell::new()))
-                })
-                .collect()
-        });
-        if let Some(best) =
-            best_tag_candidate(candidates, filtered_versions, tag, &original, bound_dist_tags)
-        {
-            dist_tags_within_date.insert(tag.clone(), best.clone());
+        if let Some(best) = best_tag_candidate(filtered_versions, tag, &original, bound_dist_tags) {
+            dist_tags_within_date.insert(tag.clone(), filtered_versions.key(best).to_owned());
         }
     }
     dist_tags_within_date
 }
-
-/// A version the filter kept, its raw spelling, and its deprecation flag
-/// once something asks for it.
-pub(super) type TagCandidate<'a> = (Version, &'a String, OnceCell<bool>);
 
 /// The version a dropped dist-tag moves to: the highest candidate of the
 /// tag's own major and prerelease-ness, preferring a non-deprecated one.
@@ -217,44 +194,40 @@ pub(super) type TagCandidate<'a> = (Version, &'a String, OnceCell<bool>);
 /// ranks above any stable version of a lower major: when `1.0.0` is too
 /// new, `1.0.0-beta.4` is what `latest` named before it, not `0.0.1`.
 /// `bound_dist_tags` keeps the tag from moving forward past the version it
-/// pointed at.
-pub(super) fn best_tag_candidate<'a>(
-    candidates: &'a [TagCandidate<'a>],
+/// pointed at. Among equal versions the lexically first wins.
+///
+/// Candidates are walked from the highest version down, best tier first,
+/// so deprecation is probed only until the first non-deprecated candidate
+/// of the best tier that has one, rather than for every candidate.
+pub(super) fn best_tag_candidate(
     filtered_versions: &PackageVersions,
     tag: &str,
     original: &Version,
     bound_dist_tags: bool,
-) -> Option<&'a String> {
-    let deprecated = |slot: &TagCandidate<'a>| -> bool {
-        *slot.2.get_or_init(|| filtered_versions.is_deprecated(slot.1))
+) -> Option<VersionIndex> {
+    const TIERS_BEST_FIRST: [TagCandidateTier; 3] = [
+        TagCandidateTier::SameLane,
+        TagCandidateTier::PrereleaseOfMajor,
+        TagCandidateTier::LowerMajor,
+    ];
+    let order = filtered_versions.semver_order();
+    let in_tier = |tier: TagCandidateTier| {
+        order
+            .descending()
+            .filter(move |(_, candidate)| {
+                !(bound_dist_tags && *candidate > original)
+                    && tag_candidate_tier(tag, original, candidate) == Some(tier)
+            })
+            .map(|(index, _)| index)
     };
-    let eligible = candidates
-        .iter()
-        .filter_map(|slot| {
-            let candidate = &slot.0;
-            if bound_dist_tags && candidate > original {
-                return None;
-            }
-            Some((slot, tag_candidate_tier(tag, original, candidate)?))
-        });
-    let mut best: Option<(&TagCandidate<'a>, TagCandidateTier)> = None;
-    for (slot, tier) in eligible {
-        let Some((best_slot, best_tier)) = best else {
-            best = Some((slot, tier));
-            continue;
-        };
-        let best_deprecated = deprecated(best_slot);
-        let candidate_deprecated = deprecated(slot);
-        let candidate_wins = if best_deprecated == candidate_deprecated {
-            (tier, &slot.0) > (best_tier, &best_slot.0)
-        } else {
-            best_deprecated
-        };
-        if candidate_wins {
-            best = Some((slot, tier));
-        }
-    }
-    best.map(|(slot, _)| slot.1)
+    TIERS_BEST_FIRST
+        .into_iter()
+        .find_map(|tier| in_tier(tier).find(|&index| !filtered_versions.is_deprecated_at(index)))
+        .or_else(|| {
+            TIERS_BEST_FIRST
+                .into_iter()
+                .find_map(|tier| in_tier(tier).next())
+        })
 }
 
 /// How well a candidate stands in for a dropped dist-tag target, worst
