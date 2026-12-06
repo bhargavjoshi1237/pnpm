@@ -246,3 +246,16 @@ pub fn month_of(date: Date) -> i8 {
     proof_assert! { date_exists(date); true };
     date.month()
 }
+
+/// `map_err` passes an `Ok` through, and replaces an `Err` with what the
+/// function returns for it.
+#[ensures(match input {
+    Ok(value) => result == Ok(value),
+    Err(error) => match result {
+        Ok(_) => false,
+        Err(widened) => widened@ == error@,
+    },
+})]
+pub fn widened_error(input: Result<u32, u32>) -> Result<u32, u64> {
+    input.map_err(u64::from)
+}
