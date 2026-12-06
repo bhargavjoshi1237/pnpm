@@ -27,6 +27,8 @@ pub mod str_model;
 pub mod utf8;
 
 #[cfg(creusot)]
+mod byte_model;
+#[cfg(creusot)]
 mod first_char_model;
 #[cfg(creusot)]
 mod num_cpus_model;

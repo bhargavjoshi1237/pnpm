@@ -132,6 +132,11 @@ pub fn is_drive_letter(letter: char) -> bool {
     letter.is_ascii_alphabetic()
 }
 
+#[ensures(result == (48 <= byte@ && byte@ <= 57))]
+pub fn is_digit(byte: u8) -> bool {
+    byte.is_ascii_digit()
+}
+
 #[ensures(result == exists<at: Int> occurs_at(text@, part@, at))]
 pub fn holds_text(text: &str, part: &str) -> bool {
     text.find(part).is_some()
@@ -151,4 +156,12 @@ pub fn between<'text>(text: &'text str, prefix: &str, suffix: &str) -> Option<&'
         }
         None => None,
     }
+}
+
+#[ensures(result@.permutation_of(values@))]
+#[ensures(forall<earlier, later> 0 <= earlier && earlier <= later && later < result@.len()
+    ==> result@[earlier]@ <= result@[later]@)]
+pub fn sorted(mut values: Vec<u32>) -> Vec<u32> {
+    values.sort();
+    values
 }
