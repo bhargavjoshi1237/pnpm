@@ -13,6 +13,7 @@ pub(crate) use single_file::{
     BufferedLayout,
     OwnedBufferedLayout,
 };
+pub(crate) use tar_zst::read_tar_zst;
 
 use super::{
     Arc,
@@ -72,6 +73,7 @@ pub(crate) fn extract_zip_entries(
     let entry_count = archive.len();
     let mut extracted = ExtractedEntries::with_capacity(entry_count);
     let budget = crate::extract::TarBudget::new(limits);
+    let mut links = budget.link_entries(ignore_file_pattern);
 
     // Build the `{prefix}/` slice once. Treat `Some("")` as `None`,
     // keeping entry paths verbatim when there is no prefix. The
@@ -93,11 +95,24 @@ pub(crate) fn extract_zip_entries(
         else {
             continue;
         };
+        let unix_mode = entry.unix_mode();
+        if links
+            .record_zip_entry(&mut entry, unix_mode, cleaned.clone())
+            .map_err(|source| TarballError::ReadZipEntries {
+                url: package_url.to_string(),
+                entry_path: cleaned.clone(),
+                source,
+            })?
+        {
+            continue;
+        }
+        links.replace_with_file(&cleaned);
         budget.announce_file(entry.size())?;
         let stored = store_zip_entry(&mut entry, package_url, &cleaned, store_dir)?;
         extracted.insert(cleaned, stored);
     }
 
+    links.copy_into(&mut extracted.cas_paths, &mut extracted.files_index.files)?;
     Ok((extracted.cas_paths, extracted.files_index))
 }
 
@@ -569,4 +584,5 @@ impl IngestZipArchiveToStore<'_> {
 mod download;
 mod single_file;
 mod tar_xz;
+mod tar_zst;
 use download::download_zip_body;

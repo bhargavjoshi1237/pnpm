@@ -33,6 +33,7 @@ pub(super) fn layout(binary: &BinaryResolution) -> Option<DownloadLayout<'_>> {
         BinaryArchive::File => Some(DownloadLayout::File { path: program_path(binary) }),
         BinaryArchive::Gz => Some(DownloadLayout::GzFile { path: program_path(binary) }),
         BinaryArchive::TarXz => Some(DownloadLayout::TarXz),
+        BinaryArchive::TarZst => Some(DownloadLayout::TarZst),
         BinaryArchive::Tarball | BinaryArchive::Zip => None,
     }
 }
@@ -55,7 +56,7 @@ impl BinaryArchiveFetch<'_> {
             requester: download.requester,
             layout,
             ignore_file_pattern: self.ignore_file_pattern,
-            store_projection: super::store_projection(self.manifest_bytes, self.binary),
+            store_projection: super::store_projection(self.manifest_bytes, self.binary, self.links),
         };
         match self.cached_bytes {
             Some(bytes) => ingest.run_with_buffer::<Reporter>(bytes).await,

@@ -847,7 +847,11 @@ fn the_store_index_key_of_a_synthesized_manifest_names_the_layout() {
     let manifest = br#"{"name":"tool"}"#;
     let key_of = |archive| {
         ArchiveStoreProjection::Package {
-            append_manifest: Some(crate::SynthesizedManifest { bytes: manifest, archive }),
+            append_manifest: Some(crate::SynthesizedManifest {
+                bytes: manifest,
+                archive,
+                links: crate::ArchiveLinks::Skip,
+            }),
         }
         .store_index_key("sha256-AAAA", "tool@1.0.0")
     };
@@ -857,6 +861,7 @@ fn the_store_index_key_of_a_synthesized_manifest_names_the_layout() {
         BinaryArchive::File,
         BinaryArchive::Gz,
         BinaryArchive::TarXz,
+        BinaryArchive::TarZst,
     ];
     let keys: std::collections::BTreeSet<String> = layouts
         .into_iter()
@@ -901,9 +906,13 @@ fn a_row_whose_one_program_is_the_download_fits_only_the_bare_program_layout() {
     let bare_program = row(&[("package.json", &manifest), ("tool", &program)]);
     let one_file_archive = row(&[("package.json", &manifest), ("tool", &unpacked)]);
     let archive = row(&[("package.json", &manifest), ("tool", &program), ("README", &readme)]);
-    for layout in
-        [BinaryArchive::Tarball, BinaryArchive::Zip, BinaryArchive::Gz, BinaryArchive::TarXz]
-    {
+    for layout in [
+        BinaryArchive::Tarball,
+        BinaryArchive::Zip,
+        BinaryArchive::Gz,
+        BinaryArchive::TarXz,
+        BinaryArchive::TarZst,
+    ] {
         assert!(
             !crate::row_fits_layout(&bare_program, checkable(&integrity), layout),
             "{layout:?}",
