@@ -6,9 +6,9 @@ use super::{
     PackageVersions,
     PolicyMatch,
     Version,
-    VersionIndex,
     parse_packument_timestamp,
 };
+use std::cell::OnceCell;
 
 /// What the `publishedBy` cutoff leaves visible, as computed by
 /// [`apply_published_by_policy`].
@@ -174,64 +174,193 @@ pub(super) fn repopulate_dist_tags(
     bound_dist_tags: bool,
 ) -> std::collections::HashMap<String, String> {
     let mut dist_tags_within_date = std::collections::HashMap::new();
+    // The candidates are built once a tag has to move, from the semver
+    // order the filtered view's picks share, so no version is parsed
+    // again. Deprecation goes through [`PackageVersions::is_deprecated`]
+    // instead of hydrating each candidate's manifest; the hydration per
+    // comparison dominated warm-resolve CPU on packuments with
+    // out-of-cutoff dist-tags.
+    let mut candidates: Option<DistTagCandidates<'_>> = None;
     for (tag, version) in &meta.dist_tags {
         if filtered_versions.contains_key(version) {
             dist_tags_within_date.insert(tag.clone(), version.clone());
             continue;
         }
-        let Ok(original) = Version::parse(version) else { continue };
-        if let Some(best) = best_tag_candidate(filtered_versions, tag, &original, bound_dist_tags) {
-            dist_tags_within_date.insert(tag.clone(), filtered_versions.key(best).to_owned());
+        let candidates = candidates.get_or_insert_with(|| {
+            DistTagCandidates::of_package_versions(filtered_versions)
+        });
+        let reach =
+            if bound_dist_tags { DistTagReach::UpToTarget } else { DistTagReach::AnyVersion };
+        let best = candidates.repoint(tag, version, reach, |candidate| {
+            filtered_versions.is_deprecated(candidate)
+        });
+        if let Some(best) = best {
+            dist_tags_within_date.insert(tag.clone(), best.to_string());
         }
     }
     dist_tags_within_date
 }
 
-/// The version a dropped dist-tag moves to: the highest candidate of the
-/// tag's own major and prerelease-ness, preferring a non-deprecated one.
-/// `latest` may also move to another major. A tag that pointed at a stable
-/// version may move to a prerelease of its major that precedes it, which
-/// ranks above any stable version of a lower major: when `1.0.0` is too
-/// new, `1.0.0-beta.4` is what `latest` named before it, not `0.0.1`.
-/// `bound_dist_tags` keeps the tag from moving forward past the version it
-/// pointed at. Among equal versions the lexically first wins.
+/// The versions a filter kept, as stand-ins for the dist-tags whose
+/// targets it removed.
 ///
-/// Candidates are walked from the highest version down, best tier first,
-/// so deprecation is probed only until the first non-deprecated candidate
-/// of the best tier that has one, rather than for every candidate.
-pub(super) fn best_tag_candidate(
-    filtered_versions: &PackageVersions,
-    tag: &str,
-    original: &Version,
-    bound_dist_tags: bool,
-) -> Option<VersionIndex> {
-    const TIERS_BEST_FIRST: [TagCandidateTier; 3] = [
-        TagCandidateTier::SameLane,
-        TagCandidateTier::PrereleaseOfMajor,
-        TagCandidateTier::LowerMajor,
-    ];
-    let order = filtered_versions.semver_order();
-    let in_tier = |tier: TagCandidateTier| {
-        order
-            .descending()
-            .filter(move |(_, candidate)| {
-                !(bound_dist_tags && *candidate > original)
-                    && tag_candidate_tier(tag, original, candidate) == Some(tier)
+/// This is the one rule for moving a dist-tag off a version a policy
+/// hides: the pnpm CLI applies it to `minimumReleaseAge`, and a registry
+/// that hides versions applies it to the documents it serves, so both
+/// agree on where a tag points.
+pub struct DistTagCandidates<'a> {
+    ranked: RankedCandidates<'a>,
+    /// Each ranked candidate's deprecation flag once
+    /// [`DistTagCandidates::repoint`] asks for it, in rank order.
+    deprecated: Box<[OnceCell<bool>]>,
+}
+
+/// The kept versions that parse as semver, from the highest to the lowest.
+enum RankedCandidates<'a> {
+    /// A packument's own versions, in the order
+    /// [`PackageVersions::semver_order`] keeps for its picks. Equal
+    /// versions rank in the lexical order of their strings.
+    Packument(&'a PackageVersions),
+    /// Versions a caller listed, each beside its spelling. Equal versions
+    /// rank in the order they were listed.
+    Listed(Vec<(Version, &'a str)>),
+}
+
+/// How far [`DistTagCandidates::repoint`] may move a dist-tag.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DistTagReach {
+    /// To versions no newer than the tag's target.
+    UpToTarget,
+    /// To any version, newer than the target included.
+    AnyVersion,
+}
+
+impl DistTagReach {
+    /// Whether a tag pointing at `target` may move to `candidate`.
+    fn admits(self, candidate: &Version, target: &Version) -> bool {
+        match self {
+            DistTagReach::UpToTarget => candidate <= target,
+            DistTagReach::AnyVersion => true,
+        }
+    }
+}
+
+impl<'a> DistTagCandidates<'a> {
+    /// Parse and rank the kept versions. A version that is not valid
+    /// semver is never a stand-in.
+    pub fn new(kept_versions: impl IntoIterator<Item = &'a str>) -> Self {
+        let mut listed: Vec<(Version, &'a str)> = kept_versions
+            .into_iter()
+            .filter_map(|raw| Some((Version::parse(raw).ok()?, raw)))
+            .collect();
+        // The sort is stable, so equal versions keep the order they were
+        // listed in.
+        listed.sort_by(|(left, _), (right, _)| right.cmp(left));
+        Self::from_ranked(RankedCandidates::Listed(listed))
+    }
+
+    /// The versions of a packument, ranked by the semver order its picks
+    /// share rather than parsed again.
+    fn of_package_versions(versions: &'a PackageVersions) -> Self {
+        Self::from_ranked(RankedCandidates::Packument(versions))
+    }
+
+    fn from_ranked(ranked: RankedCandidates<'a>) -> Self {
+        let count = match &ranked {
+            RankedCandidates::Packument(versions) => versions.semver_order().len(),
+            RankedCandidates::Listed(listed) => listed.len(),
+        };
+        let deprecated = vec![OnceCell::new(); count].into_boxed_slice();
+        DistTagCandidates { ranked, deprecated }
+    }
+
+    /// The version a dropped dist-tag moves to: the highest candidate of the
+    /// tag's own major and prerelease-ness, preferring a non-deprecated one.
+    /// `latest` may also move to another major. A tag that pointed at a stable
+    /// version may move to a prerelease of its major that precedes it, which
+    /// ranks above any stable version of a lower major: when `1.0.0` is too
+    /// new, `1.0.0-beta.4` is what `latest` named before it, not `0.0.1`.
+    /// `reach` says whether the tag may move forward past `target`. Among
+    /// equal versions, the one that ranks first wins.
+    ///
+    /// Candidates are walked from the highest version down, best tier
+    /// first, so `is_deprecated` is asked only until the first candidate
+    /// that is not deprecated, and at most once per candidate per instance.
+    /// `None` when `target` is not valid semver or no candidate qualifies.
+    pub fn repoint(
+        &self,
+        tag: &str,
+        target: &str,
+        reach: DistTagReach,
+        is_deprecated: impl Fn(&str) -> bool,
+    ) -> Option<&'a str> {
+        let original = Version::parse(target).ok()?;
+        match &self.ranked {
+            RankedCandidates::Packument(versions) => {
+                let versions: &'a PackageVersions = versions;
+                let descending = || {
+                    versions
+                        .semver_order()
+                        .descending()
+                        .map(|(index, version)| (versions.key(index), version))
+                };
+                self.walk(descending, tag, &original, reach, &is_deprecated)
+            }
+            RankedCandidates::Listed(listed) => {
+                let descending = || {
+                    listed
+                        .iter()
+                        .map(|(version, raw)| (*raw, version))
+                };
+                self.walk(descending, tag, &original, reach, &is_deprecated)
+            }
+        }
+    }
+
+    /// [`DistTagCandidates::repoint`] over the candidates `descending`
+    /// yields, from the highest version to the lowest.
+    fn walk<'version, Candidates>(
+        &self,
+        descending: impl Fn() -> Candidates,
+        tag: &str,
+        original: &Version,
+        reach: DistTagReach,
+        is_deprecated: &impl Fn(&str) -> bool,
+    ) -> Option<&'a str>
+    where
+        Candidates: Iterator<Item = (&'a str, &'version Version)>,
+    {
+        const TIERS_BEST_FIRST: [TagCandidateTier; 3] = [
+            TagCandidateTier::SameLane,
+            TagCandidateTier::PrereleaseOfMajor,
+            TagCandidateTier::LowerMajor,
+        ];
+        let in_tier = |tier: TagCandidateTier| {
+            descending()
+                .zip(self.deprecated.iter())
+                .filter(move |((_, candidate), _)| {
+                    reach.admits(candidate, original)
+                        && tag_candidate_tier(tag, original, candidate) == Some(tier)
+                })
+                .map(|((raw, _), deprecated)| (raw, deprecated))
+        };
+        TIERS_BEST_FIRST
+            .into_iter()
+            .find_map(|tier| {
+                in_tier(tier)
+                    .find(|(raw, deprecated)| !*deprecated.get_or_init(|| is_deprecated(raw)))
             })
-            .map(|(index, _)| index)
-    };
-    TIERS_BEST_FIRST
-        .into_iter()
-        .find_map(|tier| in_tier(tier).find(|&index| !filtered_versions.is_deprecated_at(index)))
-        .or_else(|| {
-            TIERS_BEST_FIRST
-                .into_iter()
-                .find_map(|tier| in_tier(tier).next())
-        })
+            .or_else(|| {
+                TIERS_BEST_FIRST
+                    .into_iter()
+                    .find_map(|tier| in_tier(tier).next())
+            })
+            .map(|(raw, _)| raw)
+    }
 }
 
 /// How well a candidate stands in for a dropped dist-tag target, worst
-/// first. [`best_tag_candidate`] compares the tier before the version.
+/// first. [`DistTagCandidates::repoint`] compares the tier before the version.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum TagCandidateTier {
     /// Same prerelease-ness as the target, on a lower major (`latest` only).

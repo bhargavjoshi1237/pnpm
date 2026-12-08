@@ -121,7 +121,7 @@ Rules:
 - Convergence overrides cannot be combined with a parent selector: `"parent>pkg@"` is rejected.
 - A regular override always wins over a convergence override for the same edge.
 
-When a full resolution finds that every declared range also admits a newer version, pnpm warns that the override is stale and names the version to converge on instead.
+When a full resolution finds that every declared range also admits a newer version, pnpm warns that the override is stale and names the version to converge on instead. The check counts the ranges your projects declare in every dependency field and the ranges your dependencies declare in `dependencies`, `optionalDependencies`, and `peerDependencies`.
 
 #### Overriding peer dependencies
 
@@ -304,6 +304,8 @@ update:
 Patterns are also supported, so you may ignore any packages from a scope: `@babel/*`.
 
 The ignored packages still update when you name them, as in `pnpm update load-json-file`. They stay unchanged when every selector is negated, as in `pnpm update '!webpack'`.
+
+When [`cargo.enabled`](../cargo.md#cargoenabled) is `true`, a pattern also matches Cargo dependencies, by alias or by crate name. An ignored crate and an ignored Rust toolchain (`rust`) stay unchanged even when you name them, as in `pnpm update crate:serde`. Remove them from `ignoreDeps` to update them.
 
 #### update.changeset
 
