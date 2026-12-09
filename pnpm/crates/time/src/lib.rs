@@ -1,16 +1,11 @@
 //! Timestamp formats shared by pnpm and pnpr.
 //!
-//! Creusot proves, see `pnpm/VERIFICATION.md`, that:
-//!
-//! - [`unix_millis`] never panics, and returns the milliseconds since
-//!   1970-01-01T00:00:00Z rounded down;
-//! - [`duration_minutes`] returns `None` exactly when the milliseconds in
-//!   `minutes` overflow an `i64`, and otherwise a duration of `minutes`;
-//! - [`parse_rfc3339`] and [`parse_rfc3339_millis`] return the time that
-//!   `pnpm_iso_timestamp::unix_millis` reads from their input whenever it
-//!   reads one, as it does for the publish times the npm registry records.
-//!   [`parse_rfc3339`] returns an error for such a time only when a jiff
-//!   `Timestamp` cannot hold it.
+//! Creusot proves, see `pnpm/VERIFICATION.md`, that [`parse_rfc3339`] and
+//! [`parse_rfc3339_millis`] return the time that
+//! `pnpm_iso_timestamp::unix_millis` reads from their input whenever it
+//! reads one, as it does for the publish times the npm registry records.
+//! [`parse_rfc3339`] returns an error for such a time only when a jiff
+//! `Timestamp` cannot hold it.
 //!
 //! The functions that call jiff's parsers and printers are `#[trusted]` with
 //! no contract. Creusot checks nothing in them, and no proof relies on what
@@ -19,10 +14,14 @@
 #[cfg(creusot)]
 pub mod logic;
 
+pub use pnpm_time_arithmetic::{
+    release_cutoff,
+    unix_millis,
+};
+
 #[cfg(creusot)]
 use creusot_std::macros::{
     ensures,
-    proof_assert,
     trusted,
 };
 use jiff::{
@@ -43,10 +42,8 @@ use logic::{
 };
 #[cfg(creusot)]
 use pnpm_creusot_models::jiff_model::{
-    duration_nanos,
     is_timestamp_nanos,
     timestamp_nanos,
-    timestamp_range,
 };
 
 /// Parse an RFC 3339 timestamp, requiring seconds and an explicit offset.
@@ -193,28 +190,6 @@ pub fn format_rfc3339(timestamp: Timestamp) -> String {
     text.pop();
     text.push_str("+00:00");
     text
-}
-
-/// Convert a release age in minutes without overflowing its duration.
-#[cfg_attr(creusot, ensures(match result {
-    None => minutes@ * 60_000 < i64::MIN@ || i64::MAX@ < minutes@ * 60_000,
-    Some(duration) => i64::MIN@ <= minutes@ * 60_000 && minutes@ * 60_000 <= i64::MAX@
-        && duration_nanos(duration) == minutes@ * 60_000_000_000,
-}))]
-pub fn duration_minutes(minutes: i64) -> Option<jiff::SignedDuration> {
-    minutes.checked_mul(60_000).map(jiff::SignedDuration::from_millis)
-}
-
-/// Milliseconds since the Unix epoch, rounding down for dates before it.
-#[cfg_attr(creusot, ensures(result@ == timestamp_nanos(timestamp).div_euclid(1_000_000)))]
-#[must_use]
-pub fn unix_millis(timestamp: Timestamp) -> i64 {
-    // The proof witness for the `expect`: every timestamp lies in jiff's
-    // range, whose milliseconds fit in an `i64`.
-    #[cfg(creusot)]
-    proof_assert! { timestamp_range(timestamp); true };
-    i64::try_from(timestamp.as_nanosecond().div_euclid(1_000_000))
-        .expect("timestamp milliseconds fit in i64")
 }
 
 #[cfg(test)]

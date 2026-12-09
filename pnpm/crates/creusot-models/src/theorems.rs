@@ -7,8 +7,8 @@ use crate::{
         is_leap_year,
         is_timestamp_nanos,
         timestamp_nanos,
-        timestamp_range,
     },
+    node_semver_model::admits,
     str_model::occurs_at,
 };
 use creusot_std::{
@@ -26,6 +26,10 @@ use jiff::{
     SignedDuration,
     Timestamp,
     civil::Date,
+};
+use node_semver::{
+    Range,
+    Version,
 };
 use pipe_trait::Pipe;
 use split_first_char::SplitFirstChar;
@@ -181,34 +185,11 @@ pub fn sorted(mut values: Vec<u32>) -> Vec<u32> {
     values
 }
 
-/// `pnpm_time::unix_millis`: its `expect` never fails, because every
-/// timestamp's milliseconds fit in an `i64`.
-#[ensures(result@ == timestamp_nanos(timestamp).div_euclid(1_000_000))]
-pub fn unix_millis(timestamp: Timestamp) -> i64 {
-    proof_assert! { timestamp_range(timestamp); true };
-    i64::try_from(timestamp.as_nanosecond().div_euclid(1_000_000))
-        .expect("timestamp milliseconds fit in i64")
-}
-
-/// `pnpm_time::duration_minutes`: `None` exactly when the milliseconds
-/// overflow an `i64`.
-#[ensures(match result {
-    None => minutes@ * 60_000 < i64::MIN@ || i64::MAX@ < minutes@ * 60_000,
-    Some(duration) => i64::MIN@ <= minutes@ * 60_000 && minutes@ * 60_000 <= i64::MAX@
-        && duration_nanos(duration) == minutes@ * 60_000_000_000,
-})]
-pub fn duration_minutes(minutes: i64) -> Option<SignedDuration> {
-    minutes.checked_mul(60_000).map(SignedDuration::from_millis)
-}
-
-/// Five minutes as a [`SignedDuration`], which `from_mins` makes with no
-/// overflow to panic on.
 #[ensures(duration_nanos(result) == 300_000_000_000)]
 pub fn five_minutes() -> SignedDuration {
     SignedDuration::from_mins(5)
 }
 
-/// Reading a timestamp's milliseconds returns the count that made it.
 #[ensures(match result {
     None => !is_timestamp_nanos(millis@ * 1_000_000),
     Some(read_back) => read_back == millis,
@@ -220,35 +201,29 @@ pub fn millisecond_round_trip(millis: i64) -> Option<i64> {
     }
 }
 
-/// The time `age` before `now`, and the duration from it to `now`, which is
-/// `age`.
 #[ensures(match result {
     None => !is_timestamp_nanos(timestamp_nanos(now) - duration_nanos(age)),
-    Some((cutoff, elapsed)) => timestamp_nanos(cutoff) == timestamp_nanos(now) - duration_nanos(age)
+    Some((earlier, elapsed)) => timestamp_nanos(earlier) == timestamp_nanos(now) - duration_nanos(age)
         && duration_nanos(elapsed) == duration_nanos(age),
 })]
-pub fn release_cutoff(now: Timestamp, age: SignedDuration) -> Option<(Timestamp, SignedDuration)> {
+pub fn age_round_trip(now: Timestamp, age: SignedDuration) -> Option<(Timestamp, SignedDuration)> {
     match now.checked_sub(age) {
-        Ok(cutoff) => Some((cutoff, now.duration_since(cutoff))),
+        Ok(earlier) => Some((earlier, now.duration_since(earlier))),
         Err(_) => None,
     }
 }
 
-/// Whether `year` has a 29 February that jiff accepts.
 #[ensures(result == (-9999 <= year@ && year@ <= 9999 && is_leap_year(year@)))]
 pub fn has_leap_day(year: i16) -> bool {
     Date::new(year, 2, 29).is_ok()
 }
 
-/// The month of a date, which `date_exists` bounds.
 #[ensures(1 <= result@ && result@ <= 12)]
 pub fn month_of(date: Date) -> i8 {
     proof_assert! { date_exists(date); true };
     date.month()
 }
 
-/// `map_err` passes an `Ok` through, and replaces an `Err` with what the
-/// function returns for it.
 #[ensures(match input {
     Ok(value) => result == Ok(value),
     Err(error) => match result {
@@ -258,4 +233,23 @@ pub fn month_of(date: Date) -> i8 {
 })]
 pub fn widened_error(input: Result<u32, u32>) -> Result<u32, u64> {
     input.map_err(u64::from)
+}
+
+#[ensures(result == (version.pre_release@.len() == 0))]
+pub fn admitted_by_any(version: &Version) -> bool {
+    version.satisfies(&Range::any())
+}
+
+#[requires(version.pre_release@.len() == 0)]
+#[ensures(result == (admits(*left, *version) && admits(*right, *version)))]
+pub fn admitted_by_both(left: &Range, right: &Range, version: &Version) -> bool {
+    match left.intersect(right) {
+        Some(both) => both.satisfies(version),
+        None => false,
+    }
+}
+
+#[ensures(result ==> forall<version: Version> !(admits(*left, version) && admits(*right, version)))]
+pub fn no_intersection(left: &Range, right: &Range) -> bool {
+    left.intersect(right).is_none()
 }

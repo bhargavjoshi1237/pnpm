@@ -4980,6 +4980,8 @@ version = "0.0.1"
 name = "pnpm-checkable-integrity"
 version = "0.0.1"
 dependencies = [
+ "creusot-std",
+ "pnpm-creusot-models",
  "ssri",
 ]
 
@@ -5026,6 +5028,7 @@ dependencies = [
  "pnpm-cmd-shim",
  "pnpm-config",
  "pnpm-config-parse-overrides",
+ "pnpm-crate-tool",
  "pnpm-crypto-hash",
  "pnpm-default-reporter",
  "pnpm-deps-inspection",
@@ -5088,6 +5091,7 @@ dependencies = [
  "pnpm-resolving-tarball-resolver",
  "pnpm-rust-toolchain",
  "pnpm-semver-include-prerelease",
+ "pnpm-semver-increment",
  "pnpm-store-dir",
  "pnpm-strongly-connected-components",
  "pnpm-tarball",
@@ -5249,15 +5253,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "pnpm-crate-tool"
+version = "0.0.1"
+dependencies = [
+ "derive_more",
+ "miette 7.6.0",
+ "pnpm-lockfile",
+ "pnpm-resolving-resolver-base",
+ "pnpm-tool-protocol",
+ "pretty_assertions",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "pnpm-creusot-models"
 version = "0.0.1"
 dependencies = [
  "creusot-std",
+ "httpdate",
  "jiff 1.1.0",
+ "node-semver",
  "num_cpus",
  "pipe-trait",
  "proptest",
  "split-first-char",
+ "ssri",
+ "tlog_tiles",
 ]
 
 [[package]]
@@ -5354,6 +5376,7 @@ dependencies = [
  "pnpm-package-manifest",
  "pnpm-resolving-parse-wanted-dependency",
  "pnpm-resolving-resolver-base",
+ "pnpm-semver-increment",
  "pnpm-text-sanitize",
  "pnpm-workspace",
  "serde",
@@ -5397,6 +5420,7 @@ dependencies = [
  "pnpm-checkable-integrity",
  "pnpm-cmd-shim",
  "pnpm-config",
+ "pnpm-crate-tool",
  "pnpm-deps-path",
  "pnpm-detect-libc",
  "pnpm-directory-fetcher",
@@ -5966,6 +5990,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "pnpm-hash-tiles"
+version = "0.0.1"
+dependencies = [
+ "creusot-std",
+ "pnpm-creusot-models",
+ "pretty_assertions",
+ "tlog_tiles",
+]
+
+[[package]]
 name = "pnpm-hooks"
 version = "0.0.1"
 dependencies = [
@@ -5998,6 +6032,16 @@ dependencies = [
  "serde",
  "serde_json",
  "url",
+]
+
+[[package]]
+name = "pnpm-http-date"
+version = "0.0.1"
+dependencies = [
+ "creusot-std",
+ "httpdate",
+ "jiff 1.1.0",
+ "pnpm-creusot-models",
 ]
 
 [[package]]
@@ -6464,6 +6508,7 @@ dependencies = [
  "pnpm-cmd-shim",
  "pnpm-config",
  "pnpm-config-parse-overrides",
+ "pnpm-crate-tool",
  "pnpm-crypto-hash",
  "pnpm-deps-inspection-peers",
  "pnpm-deps-path",
@@ -6974,6 +7019,7 @@ dependencies = [
  "pnpm-workspace-spec",
  "pretty_assertions",
  "rustc-hash 2.1.4",
+ "semver",
  "serde_json",
  "smart-default",
  "tempfile",
@@ -7057,6 +7103,7 @@ dependencies = [
  "pnpm-deps-path",
  "pnpm-ffi-process",
  "pnpm-http",
+ "pnpm-http-date",
  "pnpm-lockfile",
  "pnpm-network",
  "pnpm-package-manifest",
@@ -7173,6 +7220,15 @@ name = "pnpm-semver-include-prerelease"
 version = "0.0.1"
 dependencies = [
  "node-semver",
+]
+
+[[package]]
+name = "pnpm-semver-increment"
+version = "0.0.1"
+dependencies = [
+ "creusot-std",
+ "node-semver",
+ "pnpm-creusot-models",
 ]
 
 [[package]]
@@ -7351,6 +7407,18 @@ name = "pnpm-text-section"
 version = "0.0.1"
 
 [[package]]
+name = "pnpm-tile-path"
+version = "0.0.1"
+dependencies = [
+ "creusot-std",
+ "pnpm-creusot-models",
+ "pnpm-hash-tiles",
+ "pretty_assertions",
+ "split-first-char",
+ "tlog_tiles",
+]
+
+[[package]]
 name = "pnpm-time"
 version = "0.0.1"
 dependencies = [
@@ -7358,6 +7426,16 @@ dependencies = [
  "jiff 1.1.0",
  "pnpm-creusot-models",
  "pnpm-iso-timestamp",
+ "pnpm-time-arithmetic",
+]
+
+[[package]]
+name = "pnpm-time-arithmetic"
+version = "0.0.1"
+dependencies = [
+ "creusot-std",
+ "jiff 1.1.0",
+ "pnpm-creusot-models",
 ]
 
 [[package]]
@@ -7408,6 +7486,8 @@ dependencies = [
  "base64 0.23.1",
  "derive_more",
  "ed25519-dalek 2.2.0",
+ "pnpm-hash-tiles",
+ "pnpm-tile-path",
  "pretty_assertions",
  "serde",
  "serde_json",
@@ -7454,6 +7534,7 @@ dependencies = [
  "pnpm-matcher",
  "pnpm-package-manifest",
  "pnpm-semver-include-prerelease",
+ "pnpm-semver-increment",
  "pretty_assertions",
  "serde",
  "serde-saphyr",

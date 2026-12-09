@@ -1,19 +1,10 @@
-//! The [`jiff`] methods that compute with times, stated over numbers: a
-//! [`Timestamp`] is the nanoseconds since 1970-01-01T00:00:00Z, a
-//! [`SignedDuration`] is a length in nanoseconds, and a [`Date`] is a year, a
-//! month and a day of the proleptic Gregorian calendar.
+//! The [`jiff`] methods that compute with times, stated over numbers.
 //!
 //! The orphan rule forbids a `View` impl for a jiff type in this crate, so
 //! each type has an opaque logic function instead, such as
-//! [`timestamp_nanos`], and the contracts relate the methods through it.
-//! The tests run each method and compare its result with the one the
-//! contract states, computed with the integer methods that read the same
-//! value, such as `Timestamp::as_nanosecond`.
-//!
-//! These contracts leave out the jiff functions that read the system, such
-//! as `Timestamp::now` and `TimeZone::system`, and the ones that parse or
-//! print text. A contract for a parser would have to state its grammar.
+//! [`timestamp_nanos`].
 
+use crate::system_time_model::system_time_nanos;
 use creusot_std::{
     logic::Int,
     macros::{
@@ -31,6 +22,7 @@ use jiff::{
     TimestampArithmetic,
     civil::Date,
 };
+use std::time::SystemTime;
 
 /// The nanoseconds from 1970-01-01T00:00:00Z to `timestamp`, negative
 /// before it.
@@ -40,30 +32,30 @@ pub fn timestamp_nanos(timestamp: Timestamp) -> Int {
     dead
 }
 
-/// The nanoseconds from the Unix epoch to `Timestamp::MIN`,
+/// The nanoseconds from 1970-01-01T00:00:00Z to [`Timestamp::MIN`],
 /// -009999-01-02T01:59:59Z.
 #[logic(open)]
 pub fn min_timestamp_nanos() -> Int {
     pearlite! { -377_705_023_201_000_000_000 }
 }
 
-/// The nanoseconds from the Unix epoch to `Timestamp::MAX`,
+/// The nanoseconds from 1970-01-01T00:00:00Z to [`Timestamp::MAX`],
 /// 9999-12-30T22:00:00.999999999Z.
 #[logic(open)]
 pub fn max_timestamp_nanos() -> Int {
     pearlite! { 253_402_207_200_999_999_999 }
 }
 
-/// Whether a [`Timestamp`] holds the time `nanos` nanoseconds from the Unix
-/// epoch.
+/// Whether a [`Timestamp`] holds the time `nanos` nanoseconds from
+/// 1970-01-01T00:00:00Z.
 #[logic(open)]
 pub fn is_timestamp_nanos(nanos: Int) -> bool {
     pearlite! { min_timestamp_nanos() <= nanos && nanos <= max_timestamp_nanos() }
 }
 
-/// Every [`Timestamp`] lies from `Timestamp::MIN` to `Timestamp::MAX`. The
-/// tests check it with `Timestamp::as_nanosecond` on both ends and on
-/// generated timestamps.
+/// Every [`Timestamp`] lies from [`Timestamp::MIN`] to [`Timestamp::MAX`],
+/// which jiff documents as the minimum and the maximum representable
+/// timestamps.
 #[trusted]
 #[logic]
 #[ensures(is_timestamp_nanos(timestamp_nanos(timestamp)))]
@@ -79,10 +71,22 @@ pub fn duration_nanos(duration: SignedDuration) -> Int {
 
 /// A duration that jiff adds to a [`Timestamp`]: the arguments the
 /// [`Timestamp`] arithmetic contracts here are specified for.
-pub trait TimestampOffset {
+///
+/// The trait is sealed. An impl outside this crate could convert to one
+/// [`TimestampArithmetic`] and report another length, and the trusted
+/// contracts would then state what jiff does not do.
+pub trait TimestampOffset: sealed::Sealed {
     /// The length of the duration in nanoseconds.
     #[logic]
     fn offset_nanos(self) -> Int;
+}
+
+mod sealed {
+    use jiff::SignedDuration;
+
+    pub trait Sealed {}
+
+    impl Sealed for SignedDuration {}
 }
 
 impl TimestampOffset for SignedDuration {
@@ -146,8 +150,9 @@ pub fn is_date(year: Int, month: Int, day: Int) -> bool {
     }
 }
 
-/// Every [`Date`] holds a date that [`is_date`] accepts. The tests check it
-/// with the accessors on every date that `Date::new` accepts.
+/// Every [`Date`] holds a date that [`is_date`] accepts, as jiff documents:
+/// each [`Date`] is a valid Gregorian date, and [`Date::year`] returns a
+/// year from -9999 to 9999.
 #[trusted]
 #[logic]
 #[ensures(is_date(date_year(date), date_month(date), date_day(date)))]
@@ -239,6 +244,18 @@ extern_spec! {
         #[ensures(duration_nanos(result)
             == if duration_nanos(self) < 0 { -duration_nanos(self) } else { duration_nanos(self) })]
         fn abs(self) -> SignedDuration;
+    }
+
+    // A platform's `SystemTime` may count in units coarser than a
+    // nanosecond, as Windows' 100 ns do, so the conversion rounds toward the
+    // epoch.
+    impl TryFrom<Timestamp> for SystemTime {
+        #[ensures(match result {
+            Ok(system_time) => 0 <= timestamp_nanos(time) ==> 0 <= system_time_nanos(system_time)
+                && system_time_nanos(system_time) <= timestamp_nanos(time),
+            Err(_) => timestamp_nanos(time) < 0,
+        })]
+        fn try_from(time: Timestamp) -> Result<SystemTime, Error>;
     }
 
     impl Date {

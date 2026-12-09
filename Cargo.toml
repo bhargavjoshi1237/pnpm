@@ -15,6 +15,7 @@ repository = "https://github.com/pnpm/pnpm"
 [workspace.dependencies]
 # Crates
 pnpm-time = { path = "pnpm/crates/time" }
+pnpm-time-arithmetic = { path = "pnpm/crates/time-arithmetic" }
 pnpm-github-actions = { path = "pnpm/crates/github-actions" }
 pnpm-github-releases = { path = "pnpm/crates/github-releases" }
 pnpm-matcher = { path = "pnpm/crates/matcher" }
@@ -31,6 +32,7 @@ pnpm-catalogs-resolver = { path = "pnpm/crates/catalogs-resolver" }
 pnpm-catalogs-types = { path = "pnpm/crates/catalogs-types" }
 pnpm-cmd-shim = { path = "pnpm/crates/cmd-shim" }
 pnpm-creusot-models = { path = "pnpm/crates/creusot-models" }
+pnpm-crate-tool = { path = "pnpm/crates/crate-tool" }
 pnpm-crypto-hash = { path = "pnpm/crates/crypto-hash" }
 pnpm-crypto-shasums-file = { path = "pnpm/crates/crypto-shasums-file" }
 pnpm-engine-pm-yarn-resolver = { path = "pnpm/crates/engine-pm-yarn-resolver" }
@@ -103,8 +105,11 @@ pnpm-deps-restorer = { path = "pnpm/crates/deps-restorer", default-features = fa
 pnpm-detect-libc = { path = "pnpm/crates/detect-libc" }
 pnpm-diagnostics = { path = "pnpm/crates/diagnostics" }
 pnpm-graph-hasher = { path = "pnpm/crates/graph-hasher" }
+pnpm-hash-tiles = { path = "pnpm/crates/hash-tiles" }
+pnpm-tile-path = { path = "pnpm/crates/tile-path" }
 pnpm-hooks = { path = "pnpm/crates/hooks" }
 pnpm-http = { path = "pnpm/crates/http" }
+pnpm-http-date = { path = "pnpm/crates/http-date" }
 pnpm-checkable-integrity = { path = "pnpm/crates/checkable-integrity" }
 pnpm-which = { path = "pnpm/crates/which" }
 pnpm-injected-deps-syncer = { path = "pnpm/crates/injected-deps-syncer" }
@@ -127,6 +132,7 @@ pnpm-resolving-parse-wanted-dependency = { path = "pnpm/crates/resolving-parse-w
 pnpm-resolving-resolver-base = { path = "pnpm/crates/resolving-resolver-base" }
 pnpm-resolving-tarball-resolver = { path = "pnpm/crates/resolving-tarball-resolver" }
 pnpm-semver-include-prerelease = { path = "pnpm/crates/semver-include-prerelease" }
+pnpm-semver-increment = { path = "pnpm/crates/semver-increment" }
 pnpm-tool-protocol = { path = "pnpm/crates/tool-protocol" }
 pnpm-tool-registry-resolver = { path = "pnpm/crates/tool-registry-resolver" }
 pnpm-versioning = { path = "pnpm/crates/versioning" }

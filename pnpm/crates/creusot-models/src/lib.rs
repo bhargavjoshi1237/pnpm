@@ -5,18 +5,18 @@
 //! Creusot trusts a contract here: it assumes the postcondition and proves
 //! nothing about the body. These stand in for that proof:
 //!
-//! - The tests in `tests.rs` and its submodules run each real function on
-//!   generated inputs and check the postcondition, so a contract that claims
-//!   more than the function does fails a test, and one that no result
-//!   satisfies cannot pass.
+//! - `tests.rs` and its submodules run the real function behind a contract
+//!   on generated inputs that meet the precondition, and check the
+//!   postcondition. A contract that claims more than the function does
+//!   fails a test, and one that no result satisfies cannot pass. A
+//!   precondition that admits an input the function panics on fails a test
+//!   as well. A module whose contracts no test runs says so, and says what
+//!   its contracts rest on, to check again on a change or an upgrade.
 //! - `theorems.rs` holds verified callers, so a contract too weak to be
 //!   used fails to prove.
 //!
 //! A logic axiom such as `str_model::str_size_bound` describes no function,
 //! so neither check applies to it, and its documentation gives its source.
-//! An axiom about every value of a type, such as
-//! `jiff_model::timestamp_range`, has a test that checks it through the
-//! functions that read those values.
 //!
 //! Everything but the tests is compiled only by `cargo creusot`. A verified
 //! crate depends on this one under `[target.'cfg(creusot)'.dependencies]`
@@ -26,9 +26,19 @@
 #![cfg_attr(creusot, feature(pattern))]
 
 #[cfg(creusot)]
+pub mod httpdate_model;
+#[cfg(creusot)]
 pub mod jiff_model;
 #[cfg(creusot)]
+pub mod node_semver_model;
+#[cfg(creusot)]
+pub mod ssri_model;
+#[cfg(creusot)]
 pub mod str_model;
+#[cfg(creusot)]
+pub mod system_time_model;
+#[cfg(creusot)]
+pub mod tlog_tiles_model;
 #[cfg(creusot)]
 pub mod utf8;
 

@@ -1,4 +1,7 @@
 //! The integer methods the verified crates call.
+//!
+//! No test runs these methods. Each contract restates the standard
+//! library's documentation of the method.
 
 use creusot_std::macros::{
     ensures,
