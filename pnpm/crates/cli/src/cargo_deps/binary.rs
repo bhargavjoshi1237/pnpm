@@ -74,21 +74,43 @@ pub(crate) async fn resolve_release(
     http_client: &ThrottledClient,
 ) -> Result<CrateRelease> {
     let name = &specifier.name;
-    let requirement = specifier.version_spec
-        .as_deref()
+    let (version, index_file) =
+        fetch_matching_version(config, name, specifier.version_spec.as_deref(), http_client).await?;
+    let version = version.ok_or_else(|| match &specifier.version_spec {
+        Some(version_spec) => miette::miette!("crate {name} has no version {version_spec}"),
+        None => miette::miette!("crate {name} has no version to install"),
+    })?;
+    let checksum = pnpm_cargo_resolver::version_checksum(name, &index_file, &version)?;
+    Ok(CrateRelease { name: name.clone(), version, checksum })
+}
+
+/// The newest release of `name` that `requirement` accepts, read from the
+/// Cargo index without downloading the `.crate` archive.
+pub(crate) async fn latest_release_version(
+    config: &Config,
+    name: &str,
+    requirement: Option<&str>,
+    http_client: &ThrottledClient,
+) -> Result<Option<semver::Version>> {
+    let (version, _) = fetch_matching_version(config, name, requirement, http_client).await?;
+    Ok(version)
+}
+
+async fn fetch_matching_version(
+    config: &Config,
+    name: &str,
+    requirement: Option<&str>,
+    http_client: &ThrottledClient,
+) -> Result<(Option<semver::Version>, String)> {
+    let requirement = requirement
         .map(version_requirement)
         .transpose()
         .into_diagnostic()?;
     let auth_headers = cargo_auth_headers(config)?;
     let index_file = fetch_crate_index_file(config, &auth_headers, name, http_client).await?;
     let version =
-        pnpm_cargo_resolver::latest_matching_version(name, &index_file, requirement.as_ref())?
-            .ok_or_else(|| match &specifier.version_spec {
-                Some(version_spec) => miette::miette!("crate {name} has no version {version_spec}"),
-                None => miette::miette!("crate {name} has no version to install"),
-            })?;
-    let checksum = pnpm_cargo_resolver::version_checksum(name, &index_file, &version)?;
-    Ok(CrateRelease { name: name.clone(), version, checksum })
+        pnpm_cargo_resolver::latest_matching_version(name, &index_file, requirement.as_ref())?;
+    Ok((version, index_file))
 }
 
 /// A complete version names that release alone, as it does for `cargo
